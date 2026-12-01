@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mój trening</title>
+<style>
+body{font-family:system-ui,sans-serif;margin:0 auto;max-width:520px;padding:16px;background:#111;color:#eee}
+h1{font-size:20px}h2{font-size:17px;margin-top:24px}
+button,select,textarea{box-sizing:border-box;width:100%;padding:14px;margin:5px 0;font-size:16px;border:0;border-radius:10px}
+button{background:#0a84ff;color:#fff}button.sec{background:#333}button:disabled{opacity:.4}
+input{box-sizing:border-box;width:100%;padding:14px;margin:5px 0;font-size:16px;border:0;border-radius:10px;background:#222;color:#eee}
+select,textarea{background:#222;color:#eee}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.box,.card{background:#222;border-radius:10px;padding:12px}.box{text-align:center}.card{margin:8px 0}
+.val{font-size:42px;font-weight:700;font-variant-numeric:tabular-nums}
+</style>
+</head>
+<body>
+<h1>Mój trening</h1>
+<button id="connect">Połącz z bieżnią</button>
+<button id="disconnect" class="sec" disabled>Rozłącz</button>
+<p id="status" role="status">Niepołączono. Aplikacja tylko odczytuje dane.</p>
+<div class="grid">
+<div class="box">Czas<div class="val" id="time">–</div></div>
+<div class="box">Dystans (m)<div class="val" id="distance">–</div></div>
+<div class="box">Prędkość (km/h)<div class="val" id="speed">–</div></div>
+<div class="box">Nachylenie<div class="val" id="incline">–</div></div>
+</div>
+<button id="finish" class="sec" hidden>Zakończ zapis (nie zatrzymuje pasa)</button>
+<h2>Historia</h2>
+<button id="csvSum" class="sec">Eksport: treningi (CSV)</button>
+<button id="csvSmp" class="sec">Eksport: próbki (CSV)</button>
+<div id="history"></div>
+<h2>Google Sheets</h2>
+<p id="syncStatus" role="status"></p>
+<button id="syncBtn" class="sec">Synchronizuj teraz</button>
+<details><summary>Ustawienia połączenia</summary>
+<input id="url" type="url" placeholder="Adres aplikacji internetowej (…/exec)" autocomplete="off">
+<input id="key" type="password" placeholder="Klucz" autocomplete="off">
+<button id="saveCfg">Zapisz i sprawdź połączenie</button>
+</details>
+<button id="logBtn" class="sec">Pobierz dziennik diagnostyczny</button>
+<script>
+function parseTreadmill(v){
+  const o={};if(v.byteLength<2)return o;
+  const f=v.getUint16(0,true);let i=2;
+  const take=n=>{if(i+n>v.byteLength)return null;const p=i;i+=n;return p};
+  let p;
+  if(!(f&1)){if((p=take(2))===null)return o;o.speed=v.getUint16(p,true)/100}
+  if(f&2)take(2);
+  if(f&4){if((p=take(3))===null)return o;o.distance=v.getUint16(p,true)+v.getUint8(p+2)*65536}
+  if(f&8){if((p=take(4))===null)return o;const r=v.getInt16(p,true);if(r!==32767)o.incline=r/10}
+  if(f&16)take(4);
+  if(f&32)take(1);
+  if(f&64)take(1);
+  if(f&128){if((p=take(5))===null)return o;const k=v.getUint16(p,true);if(k!==65535)o.kcal=k}
+  if(f&256)take(1);
+  if(f&512)take(1);
+  if(f&1024){if((p=take(2))===null)return o;o.elapsed=v.getUint16(p,true)}
+  return o;
+}
+// Zwraca {active, done}. Nie nadpisuje wyników zerami po zatrzymaniu.
+function step(active,d,now){
+  let done=null;
+  if(d.speed===undefined||d.elapsed===undefined||d.distance===undefined)return{active,done};
+  if(active){
+    const gap=(now-active.seen)/1000;
+    const reset=d.elapsed<active.duration||d.distance<active.distance;
+    const other=gap>600||d.elapsed-active.duration>gap+10;
+    if(reset||other){done=active;active=null}
+  }
+  if(!active&&d.speed>0)active={id:now,start:now,seen:now,duration:0,distance:0,kcal:0,maxSpeed:0,maxIncline:0,samples:[]};
+  if(active){
+    active.last=[d.elapsed,d.speed,d.incline??'',d.distance];
+    active.seen=now;active.duration=d.elapsed;active.distance=d.distance;
+    active.kcal=Math.max(active.kcal,d.kcal||0);
+    active.maxSpeed=Math.max(active.maxSpeed,d.speed);
+    active.maxIncline=Math.max(active.maxIncline,d.incline||0);
+    const l=active.samples[active.samples.length-1];
+    if(!l||d.elapsed-l[0]>=5||(d.elapsed>l[0]&&(d.speed!==l[1]||(d.incline??'')!==l[2])))
+      active.samples.push([d.elapsed,d.speed,d.incline??'',d.distance]);
+  }
+  return{active,done};
+}
+const avg=w=>w.duration?w.distance/w.duration*3.6:0;
+const clock=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
+// CSV pod polskie ustawienia: średnik i przecinek dziesiętny.
+const cell=x=>{if(typeof x==='number')return String(x).replace('.',',');let s=String(x??'');if(/^[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};
+const csv=rows=>'﻿'+rows.map(r=>r.map(cell).join(';')).join('\r\n');
+const stamp=t=>{const d=new Date(t),z=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate())+' '+z(d.getHours())+':'+z(d.getMinutes())};
+
+const $=id=>document.getElementById(id);
+function load(k,def){try{return JSON.parse(localStorage.getItem(k))??def}catch{return def}}
+let saveOk=true;
+function save(k,v){try{localStorage.setItem(k,JSON.stringify(v));saveOk=true}catch{saveOk=false;status('UWAGA: nie udało się zapisać danych w telefonie!')}}
+const status=t=>$('status').textContent=t;
+let history_=load('history',[]),active=load('active',null),device,ch,lock,lastData=0,logs=[];
+
+function store(w){
+  if(w.duration<10||history_.some(x=>x.id===w.id))return;
+  if(w.last&&w.samples.at(-1)?.[0]!==w.last[0])w.samples.push(w.last);
+  delete w.last;
+  w.rev=1;history_.unshift(w);save('history',history_);render();scheduleSync(0);
+  status(saveOk?'Trening zapisany. Oceń go w historii.':'UWAGA: zapis nieudany. Wyeksportuj CSV przed zamknięciem strony!');
+}
+function finish(){if(!active)return;const w=active;active=null;store(w);if(saveOk)save('active',null);$('finish').hidden=true}
+let ignoreUntilStop=false;
+function handle(d,now){
+  $('speed').textContent=d.speed?.toFixed(1)??'–';
+  $('incline').textContent=d.incline??'–';
+  if(ignoreUntilStop){if(d.speed===0)ignoreUntilStop=false;return}
+  const r=step(active,d,now);
+  if(r.done){store(r.done);}
+  const had=active;active=r.active;
+  if(active){if(!had||r.done)status('Zapisuję trening');save('active',active)}else if(r.done&&saveOk)save('active',null);
+  $('time').textContent=active?clock(active.duration):'–';
+  $('distance').textContent=active?active.distance:'–';
+  $('finish').hidden=!active;
+}
+const validUrl=u=>/^https:\/\/script\.google\.com\/(a\/)?(macros\/)?[^?#]*\/exec$/.test(u);
+const pending=()=>history_.filter(w=>w.synced!==(w.rev||1));
+let cfg=load('cfg',null),syncing=false,syncTimer;
+function syncInfo(extra){
+  $('syncStatus').textContent=(cfg?'Do wysłania: '+pending().length:'Nieskonfigurowane. Treningi zostają w telefonie.')+(extra?' • '+extra:'');
+}
+function edited(w){w.rev=(w.rev||1)+1;save('history',history_);syncInfo();scheduleSync(2000)}
+function scheduleSync(ms){clearTimeout(syncTimer);syncTimer=setTimeout(sync,ms)}
+async function post(c,payload){
+  // Bez nagłówka Content-Type: przeglądarka wysyła text/plain, bez zapytania wstępnego CORS.
+  const ctl=new AbortController(),t=setTimeout(()=>ctl.abort(),45000);
+  try{
+    const r=await fetch(c.url,{method:'POST',body:JSON.stringify({key:c.key,...payload}),signal:ctl.signal,credentials:'omit'});
+    if(!r.ok)throw new Error('HTTP '+r.status);
+    let j;try{j=await r.json()}catch{throw new Error('Zła odpowiedź. Sprawdź adres i dostęp we wdrożeniu')}
+    if(!j.ok)throw new Error(j.error||'Błąd skryptu');
+    return j;
+  }finally{clearTimeout(t)}
+}
+async function sync(){
+  if(!cfg||syncing)return syncInfo();
+  syncing=true;let error='';
+  try{
+    for(const w of [...pending()].reverse()){
+      if(!history_.includes(w))continue;
+      const rev=w.rev||1;
+      syncInfo('wysyłam…');
+      const j=await post(cfg,{workout:{...w,rev,synced:undefined}});
+      if(j.id!==String(w.id)||j.rev!==rev)throw new Error('Brak potwierdzenia zapisu');
+      w.synced=rev;save('history',history_);
+    }
+  }catch(e){error='Nie wysłano: '+e.message}
+  syncing=false;
+  syncInfo(error||(pending().length?'czekam na wysyłkę':'wszystko wysłane'));
+  if(!error&&pending().length)scheduleSync(2000);
+}
+$('syncBtn').onclick=sync;
+$('saveCfg').onclick=async()=>{
+  const c={url:$('url').value.trim(),key:$('key').value.trim()};
+  if(!validUrl(c.url))return syncInfo('Adres musi zaczynać się od https://script.google.com/ i kończyć na /exec');
+  syncInfo('sprawdzam połączenie…');
+  try{await post(c,{ping:true})}catch(e){return syncInfo('Błąd połączenia: '+e.message)}
+  cfg=c;save('cfg',cfg);syncInfo('połączono');sync();
+};
+addEventListener('online',()=>scheduleSync(0));
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)scheduleSync(0)});
+function render(){
+  const box=$('history');box.textContent=history_.length?'':'Brak zapisanych treningów.';
+  for(const w of history_){
+    const c=document.createElement('div');c.className='card';
+    const t=document.createElement('div');
+    t.textContent=stamp(w.start)+' • '+clock(w.duration)+' • '+w.distance+' m • śr. '+avg(w).toFixed(1)+' km/h • maks. nachylenie '+w.maxIncline;
+    const s=document.createElement('select');s.setAttribute('aria-label','Wysiłek');
+    s.add(new Option('Wysiłek: nie oceniono',''));
+    for(let i=1;i<=10;i++)s.add(new Option('Wysiłek: '+i+'/10'+(i===1?' (bardzo lekko)':i===10?' (maksymalny)':''),i));
+    s.value=w.effort??'';s.onchange=()=>{w.effort=s.value?+s.value:'';edited(w)};
+    const n=document.createElement('textarea');n.placeholder='Notatka';n.value=w.note||'';
+    n.maxLength=4000;n.oninput=()=>{w.note=n.value;edited(w)};
+    const x=document.createElement('button');x.className='sec';x.textContent='Usuń';
+    x.onclick=()=>{if(confirm('Usunąć ten trening z telefonu? Kopia w arkuszu, jeśli już wysłana, zostanie.')){history_=history_.filter(y=>y!==w);save('history',history_);render()}};
+    c.append(t,s,n,x);box.append(c);
+  }
+}
+function download(name,text){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000)}
+$('csvSum').onclick=()=>download('treningi.csv',csv([['id','start','czas_s','dystans_m','srednia_kmh','maks_kmh','maks_nachylenie','kalorie','wysilek','notatka'],...history_.map(w=>[String(w.id),stamp(w.start),w.duration,w.distance,+avg(w).toFixed(2),w.maxSpeed,w.maxIncline,w.kcal,w.effort??'',w.note||''])]));
+$('csvSmp').onclick=()=>download('probki.csv',csv([['id_treningu','czas_s','predkosc_kmh','nachylenie','dystans_m'],...history_.flatMap(w=>w.samples.map(s=>[String(w.id),...s]))]));
+$('logBtn').onclick=()=>download('dziennik.txt',logs.join('\n'));
+$('finish').onclick=()=>{if(!confirm('Zakończyć zapis? Pas się nie zatrzyma.'))return;ignoreUntilStop=!!ch&&!!device?.gatt.connected;finish()};
+
+async function wake(){try{if(!lock||lock.released)lock=await navigator.wakeLock?.request('screen')}catch{}}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&device?.gatt.connected)wake()});
+function onData(e){
+  const v=e.target.value;
+  logs.push(new Date().toISOString()+' '+Array.from(new Uint8Array(v.buffer,v.byteOffset,v.byteLength),b=>b.toString(16).padStart(2,'0')).join(' '));
+  if(logs.length>3600)logs.shift();
+  if(!lastData&&!active)status('Połączono. Zapis ruszy razem z pasem.');
+  else if(!lastData)status('Odbieram dane');
+  lastData=Date.now();handle(parseTreadmill(v),lastData);
+}
+function offline(){
+  ch?.removeEventListener('characteristicvaluechanged',onData);ch=null;lastData=0;lock?.release().catch(()=>{});
+  $('connect').disabled=false;$('disconnect').disabled=true;
+  $('speed').textContent=$('incline').textContent='–';
+  status('Rozłączono.'+(active?' Niedokończony trening czeka: połącz ponownie lub zakończ zapis.':''));
+}
+$('connect').onclick=async()=>{
+  if(!navigator.bluetooth)return status('Brak Web Bluetooth. Użyj Chrome i adresu https://');
+  $('connect').disabled=true;
+  try{
+    device=await navigator.bluetooth.requestDevice({filters:[{services:[0x1826]},{namePrefix:'FS-'}],optionalServices:[0x1826]});
+    device.removeEventListener('gattserverdisconnected',offline);device.addEventListener('gattserverdisconnected',offline);
+    $('disconnect').disabled=false;status('Łączę…');
+    const g=await device.gatt.connect();
+    ch=await(await g.getPrimaryService(0x1826)).getCharacteristic(0x2ACD);
+    ch.addEventListener('characteristicvaluechanged',onData);
+    await ch.startNotifications();wake();
+    if(!lastData)status('Połączono, czekam na dane.');
+  }catch(e){if(device?.gatt.connected)device.gatt.disconnect();$('connect').disabled=false;$('disconnect').disabled=true;status('Błąd: '+e.message)}
+};
+$('disconnect').onclick=()=>device?.gatt.disconnect();
+setInterval(()=>{if(lastData&&Date.now()-lastData>5000){lastData=0;$('speed').textContent=$('incline').textContent='–';status('Brak danych od 5 s')}},1000);
+render();
+if(cfg){$('url').value=cfg.url;$('key').value=cfg.key}
+syncInfo();scheduleSync(500);
+if(active){$('finish').hidden=false;$('time').textContent=clock(active.duration);$('distance').textContent=active.distance;status('Jest niedokończony trening. Połącz ponownie lub zakończ zapis.')}
+</script>
+</body>
+</html>
