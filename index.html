@@ -16,6 +16,9 @@ input{box-sizing:border-box;width:100%;padding:14px;margin:5px 0;font-size:16px;
 select,textarea{background:#222;color:#eee}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .box,.card{background:#222;border-radius:10px;padding:12px}.box{text-align:center}.card{margin:8px 0}
+.warn{background:#3a2a00;border:2px solid #ffd60a;border-radius:10px;padding:12px;font-size:14px}
+button.stop{background:#d70015;font-size:22px;font-weight:700;padding:22px}
+label{display:block;margin:10px 0}input[type=checkbox]{width:auto;margin-right:8px;transform:scale(1.4)}
 .stage{border:2px solid #0a84ff}.stage.soon{border-color:#ffd60a}.target{font-size:30px;font-weight:700}
 table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:6px 4px;border-bottom:1px solid #333;text-align:left}
 .val{font-size:42px;font-weight:700;font-variant-numeric:tabular-nums}
@@ -26,7 +29,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:6px 4px;b
 <p id="offlineInfo"></p>
 <button id="connect">Połącz z bieżnią</button>
 <button id="disconnect" class="sec" disabled>Rozłącz</button>
-<p id="status" role="status">Niepołączono. Aplikacja tylko odczytuje dane.</p>
+<p id="status" role="status">Niepołączono. Bez trybu automatycznego aplikacja tylko odczytuje dane.</p>
 <div class="grid">
 <select id="planLen" aria-label="Długość planu"><option value="">Bez planu</option><option value="25">25 minut</option><option value="30">30 minut</option><option value="35">35 minut</option></select>
 <select id="planType" aria-label="Profil"><option value="flat">Płasko</option><option value="hill">Wzniesienia</option></select>
@@ -36,6 +39,13 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:6px 4px;b
 </div>
 <details id="preview" hidden><summary>Przebieg planu</summary><table id="planTable"></table></details>
 <button id="soundTest" class="sec">Sprawdź sygnał</button>
+<label><input type="checkbox" id="autoMode">Tryb automatyczny: aplikacja steruje bieżnią według planu</label>
+<div id="autoBox" class="card" hidden>
+<div class="warn"><b>Start i zmiany prędkości robi aplikacja.</b> Stój na bokach pasa przy starcie, klucz bezpieczeństwa przypięty. Przy utracie połączenia bieżnia może pracować dalej z ostatnimi ustawieniami: zatrzymaj ją kluczem lub z konsoli. Zmiana prędkości lub nachylenia na konsoli wyłącza automat. Limity: 1–12 km/h, nachylenie do 8.</div>
+<button id="autoStart" disabled>Start planu (automat)</button>
+<button id="autoStop" class="stop" disabled>STOP bieżni</button>
+<p id="autoInfo" role="status"></p>
+</div>
 <div class="grid">
 <div class="box">Czas<div class="val" id="time">–</div></div>
 <div class="box">Dystans (m)<div class="val" id="distance">–</div></div>
@@ -137,6 +147,108 @@ function store(w){
 }
 function finish(){if(!active)return;const w=active;active=null;store(w);if(saveOk)save('active',null);$('finish').hidden=true;showPlan()}
 let ignoreUntilStop=false,audio,cue='';
+// ===== Tryb automatyczny: sterowanie bieżnią przez FTMS Control Point =====
+const LIM={minSpeed:1,maxSpeed:12,maxIncl:8,rampStep:0.5};
+const AUTO={on:false,phase:'idle',cmdSpeed:null,cmdIncl:null,lastCmd:0,lastIncl:0,runStart:0,since:0,busy:false,timer:null,countdown:null};
+let cp=null;const waitCp=new Map();
+const CPRES={1:'sukces',2:'nieobsługiwane',3:'zły parametr',4:'operacja nieudana',5:'brak uprawnień'};
+const hexs=a=>Array.from(a,b=>b.toString(16).padStart(2,'0')).join(' ');
+const dlog=t=>{logs.push(new Date().toISOString()+' '+t);if(logs.length>3600)logs.shift()};
+const speedCmd=k=>{k=Math.round(Math.min(LIM.maxSpeed,Math.max(LIM.minSpeed,k))*10)/10;const v=Math.round(k*100);return[2,v&255,v>>8]};
+const inclCmd=p=>{p=Math.min(LIM.maxIncl,Math.max(0,Math.round(p)));const v=p*10;return[3,v&255,(v>>8)&255]};
+function onCp(e){
+  const v=e.target.value,b=new Uint8Array(v.buffer,v.byteOffset,v.byteLength);dlog('◀ '+hexs(b));
+  if(b[0]===0x80){const w=waitCp.get(b[1]);if(w){waitCp.delete(b[1]);w(b[2])}}
+}
+function onFm(e){
+  const v=e.target.value,b=new Uint8Array(v.buffer,v.byteOffset,v.byteLength);dlog('◀ status maszyny '+hexs(b));
+  if(AUTO.on&&(b[0]===2||b[0]===3))autoAbort(b[0]===3?'Klucz bezpieczeństwa: bieżnia zatrzymana. Automat wyłączony.':'Bieżnia zatrzymana lub spauzowana. Automat wyłączony.',false);
+}
+async function cpSend(bytes,label){
+  if(!cp)throw new Error('Brak kanału sterowania');
+  const op=bytes[0];
+  const answer=new Promise(res=>{waitCp.set(op,res);setTimeout(()=>{if(waitCp.get(op)===res){waitCp.delete(op);res(null)}},5000)});
+  dlog('▶ '+hexs(bytes)+' ('+label+')');
+  for(let k=0;;k++){
+    try{await cp.writeValueWithResponse(Uint8Array.from(bytes));break}
+    catch(e){if(k>=3||!/in progress|busy/i.test(e.message)){waitCp.delete(op);throw e}await new Promise(r=>setTimeout(r,300))}
+  }
+  const r=await answer;dlog('◀ wynik: '+label+': '+(r===null?'brak odpowiedzi':CPRES[r]??'kod '+r));return r;
+}
+function autoUi(){
+  const armed=$('autoMode').checked,ready=!!cp&&!!device?.gatt.connected;
+  $('autoBox').hidden=!armed;
+  $('autoStart').disabled=!(armed&&ready&&!AUTO.on&&!active&&chosen())&&!AUTO.countdown;
+  $('autoStop').disabled=!ready;
+}
+function autoAbort(msg,stopBelt){
+  clearInterval(AUTO.timer);clearInterval(AUTO.countdown);AUTO.countdown=null;
+  const was=AUTO.on;AUTO.on=false;AUTO.phase='idle';AUTO.busy=false;
+  $('autoStart').textContent='Start planu (automat)';
+  if(stopBelt&&cp)cpSend([8,1],'STOP').catch(e=>dlog('Błąd STOP: '+e.message));
+  if(msg)$('autoInfo').textContent=msg;
+  if(was){beep(3)}
+  autoUi();showPlan();
+}
+function autoWatch(d,now){
+  if(!AUTO.on)return;
+  if(AUTO.phase==='starting'){
+    if(d.speed>=0.5){AUTO.phase='running';AUTO.cmdSpeed=Math.round(d.speed*10)/10;AUTO.cmdIncl=Math.round(d.incline??0);AUTO.lastCmd=AUTO.lastIncl=AUTO.runStart=now;$('autoInfo').textContent='Automat steruje bieżnią według planu.'}
+    return;
+  }
+  if(AUTO.phase!=='running')return;
+  if(d.speed!==undefined&&d.speed<0.3&&now-AUTO.runStart>5000)return autoAbort('Bieżnia stoi. Automat wyłączony.',false);
+  if(d.speed!==undefined&&now-AUTO.lastCmd>10000&&Math.abs(d.speed-AUTO.cmdSpeed)>0.3)return autoAbort('Zmieniłeś prędkość na konsoli, więc automat oddał sterowanie. Dalej steruj ręcznie.',false);
+  if(d.incline!==undefined&&now-AUTO.lastIncl>8000&&Math.abs(d.incline-AUTO.cmdIncl)>0.5)return autoAbort('Zmieniłeś nachylenie na konsoli, więc automat oddał sterowanie. Dalej steruj ręcznie.',false);
+}
+async function autoTick(){
+  if(!AUTO.on||AUTO.busy)return;
+  const now=Date.now();
+  if(AUTO.phase==='starting'){if(now-AUTO.since>12000)autoAbort('Bieżnia nie ruszyła w 12 s. Wysłano STOP.',true);return}
+  if(AUTO.phase!=='running'||!active?.plan)return;
+  const p=active.plan,{i}=position(p,active.duration),ending=i>=p.stages.length;
+  const tSpeed=ending?2:p.stages[i].speed,tIncl=ending?0:p.stages[i].incline;
+  AUTO.busy=true;
+  try{
+    if(AUTO.cmdIncl!==tIncl){
+      const r=await cpSend(inclCmd(tIncl),'nachylenie '+tIncl);
+      if(!AUTO.on)return;
+      if(r!==1)return autoAbort('Bieżnia nie potwierdziła nachylenia ('+(r===null?'brak odpowiedzi':CPRES[r])+'). Automat wyłączony, steruj z konsoli.',false);
+      AUTO.cmdIncl=tIncl;AUTO.lastIncl=Date.now();
+    }
+    if(Math.abs(AUTO.cmdSpeed-tSpeed)>0.05){
+      const next=Math.round((AUTO.cmdSpeed+Math.max(-LIM.rampStep,Math.min(LIM.rampStep,tSpeed-AUTO.cmdSpeed)))*10)/10;
+      const r=await cpSend(speedCmd(next),'prędkość '+next);
+      if(!AUTO.on)return;
+      if(r!==1)return autoAbort('Bieżnia nie potwierdziła prędkości ('+(r===null?'brak odpowiedzi':CPRES[r])+'). Automat wyłączony, steruj z konsoli.',false);
+      AUTO.cmdSpeed=next;AUTO.lastCmd=Date.now();
+    }else if(ending){
+      clearInterval(AUTO.timer);AUTO.on=false;AUTO.phase='idle';
+      $('autoInfo').textContent='Plan ukończony. Bieżnia zatrzymuje się.';autoUi();
+      await cpSend([8,1],'STOP');
+    }
+  }catch(e){autoAbort('Błąd sterowania: '+e.message,true)}
+  finally{AUTO.busy=false}
+}
+async function beginAuto(){
+  AUTO.on=true;AUTO.phase='starting';AUTO.since=Date.now();AUTO.cmdSpeed=AUTO.cmdIncl=null;
+  $('autoStart').textContent='Start planu (automat)';$('autoInfo').textContent='Start wysłany, czekam na ruch pasa…';autoUi();showPlan();
+  try{
+    const r=await cpSend([7],'start');
+    if(!AUTO.on)return;
+    if(r!==1)return autoAbort('Start nieudany ('+(r===null?'brak odpowiedzi':CPRES[r])+'). Wysłano STOP.',true);
+  }catch(e){return autoAbort('Start nieudany: '+e.message,true)}
+  AUTO.timer=setInterval(autoTick,1000);
+}
+$('autoStart').onclick=()=>{
+  if(AUTO.countdown){clearInterval(AUTO.countdown);AUTO.countdown=null;$('autoStart').textContent='Start planu (automat)';$('autoInfo').textContent='Start anulowany. Nic nie wysłano.';autoUi();showPlan();return}
+  if(AUTO.on||active||!cp||!chosen())return;
+  if(!confirm('Czy stoisz na bokach pasa, masz przypięty klucz bezpieczeństwa i chcesz uruchomić plan "'+chosen().name+'"?'))return;
+  unlockAudio();let n=5;$('autoStart').textContent='ANULUJ ('+n+')';$('autoInfo').textContent='Start za '+n+' s. Kliknij przycisk, aby anulować.';showPlan();
+  AUTO.countdown=setInterval(()=>{n--;if(n>0){$('autoStart').textContent='ANULUJ ('+n+')';return}clearInterval(AUTO.countdown);AUTO.countdown=null;beginAuto()},1000);
+};
+$('autoStop').onclick=()=>autoAbort('STOP wysłany do bieżni.',true);
+$('autoMode').onchange=()=>{if(!$('autoMode').checked&&(AUTO.on||AUTO.countdown))autoAbort('Automat wyłączony. Jeśli pas pracuje, steruj z konsoli.',false);autoUi()};
 const chosen=()=>makePlan($('planLen').value,$('planType').value);
 function unlockAudio(){try{audio??=new AudioContext();audio.resume()}catch{}}
 function beep(n){
@@ -149,7 +261,7 @@ function beep(n){
 }
 function showPlan(signal){
   const p=active?active.plan:chosen();
-  $('planLen').disabled=$('planType').disabled=!!active;
+  $('planLen').disabled=$('planType').disabled=!!active||AUTO.on||!!AUTO.countdown;
   $('guide').hidden=$('preview').hidden=!p;
   if(!p){cue='';return}
   const table=$('planTable');table.textContent='';
@@ -174,6 +286,7 @@ function showPlan(signal){
   }
 }
 function handle(d,now){
+  autoWatch(d,now);
   $('speed').textContent=d.speed?.toFixed(1)??'–';
   $('incline').textContent=d.incline??'–';
   if(ignoreUntilStop){if(d.speed===0)ignoreUntilStop=false;return}
@@ -184,7 +297,7 @@ function handle(d,now){
   $('time').textContent=active?clock(active.duration):'–';
   $('distance').textContent=active?active.distance:'–';
   $('finish').hidden=!active;
-  showPlan(true);
+  showPlan(true);autoUi();
 }
 const validUrl=u=>/^https:\/\/script\.google\.com\/(a\/)?(macros\/)?[^?#]*\/exec$/.test(u);
 const pending=()=>history_.filter(w=>w.synced!==(w.rev||1));
@@ -266,10 +379,12 @@ function onData(e){
   lastData=Date.now();handle(parseTreadmill(v),lastData);
 }
 function offline(){
+  if(AUTO.on||AUTO.countdown){navigator.vibrate?.([500,200,500,200,500]);autoAbort('UWAGA: utracono połączenie. Bieżnia może pracować dalej z ostatnimi ustawieniami. Zatrzymaj ją kluczem lub z konsoli.',false)}
+  cp=null;
   ch?.removeEventListener('characteristicvaluechanged',onData);ch=null;lastData=0;lock?.release().catch(()=>{});
   $('connect').disabled=false;$('disconnect').disabled=true;
   $('speed').textContent=$('incline').textContent='–';
-  status('Rozłączono.'+(active?' Niedokończony trening czeka: połącz ponownie lub zakończ zapis.':''));
+  autoUi();status('Rozłączono.'+(active?' Niedokończony trening czeka: połącz ponownie lub zakończ zapis.':''));
 }
 $('connect').onclick=async()=>{
   unlockAudio();
@@ -280,13 +395,19 @@ $('connect').onclick=async()=>{
     device.removeEventListener('gattserverdisconnected',offline);device.addEventListener('gattserverdisconnected',offline);
     $('disconnect').disabled=false;status('Łączę…');
     const g=await device.gatt.connect();
-    ch=await(await g.getPrimaryService(0x1826)).getCharacteristic(0x2ACD);
+    const svc=await g.getPrimaryService(0x1826);
+    ch=await svc.getCharacteristic(0x2ACD);
     ch.addEventListener('characteristicvaluechanged',onData);
     await ch.startNotifications();wake();
+    try{
+      const st=await svc.getCharacteristic(0x2ADA);st.addEventListener('characteristicvaluechanged',onFm);await st.startNotifications();
+      const c=await svc.getCharacteristic(0x2AD9);c.addEventListener('characteristicvaluechanged',onCp);await c.startNotifications();cp=c;
+    }catch(e){cp=null;dlog('Brak sterowania: '+e.message)}
+    autoUi();
     if(!lastData)status('Połączono, czekam na dane.');
   }catch(e){if(device?.gatt.connected)device.gatt.disconnect();$('connect').disabled=false;$('disconnect').disabled=true;status('Błąd: '+e.message)}
 };
-$('disconnect').onclick=()=>device?.gatt.disconnect();
+$('disconnect').onclick=()=>{if(AUTO.on&&!confirm('Rozłączenie nie zatrzyma pasa. Kontynuować?'))return;device?.gatt.disconnect()};
 setInterval(()=>{if(lastData&&Date.now()-lastData>5000){lastData=0;$('speed').textContent=$('incline').textContent='–';status('Brak danych od 5 s')}},1000);
 if('serviceWorker' in navigator){
   navigator.serviceWorker.register('sw.js').then(()=>navigator.serviceWorker.ready)
@@ -295,7 +416,7 @@ if('serviceWorker' in navigator){
 }
 const choice=load('planChoice',null);
 if(choice){$('planLen').value=choice[0];$('planType').value=choice[1]}
-$('planLen').onchange=$('planType').onchange=()=>{unlockAudio();save('planChoice',[$('planLen').value,$('planType').value]);showPlan()};
+$('planLen').onchange=$('planType').onchange=()=>{unlockAudio();save('planChoice',[$('planLen').value,$('planType').value]);showPlan();autoUi()};
 $('soundTest').onclick=()=>{unlockAudio();beep(2)};
 render();
 if(cfg){$('url').value=cfg.url;$('key').value=cfg.key}
