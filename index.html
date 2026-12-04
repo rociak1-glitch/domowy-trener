@@ -8,64 +8,133 @@
 <link rel="icon" href="icon-192.png">
 <meta name="theme-color" content="#111111">
 <style>
-body{font-family:system-ui,sans-serif;margin:0 auto;max-width:520px;padding:16px;background:#111;color:#eee}
-h1{font-size:20px}h2{font-size:17px;margin-top:24px}
-button,select,textarea{box-sizing:border-box;width:100%;padding:14px;margin:5px 0;font-size:16px;border:0;border-radius:10px}
-button{background:#0a84ff;color:#fff}button.sec{background:#333}button:disabled{opacity:.4}
-input{box-sizing:border-box;width:100%;padding:14px;margin:5px 0;font-size:16px;border:0;border-radius:10px;background:#222;color:#eee}
-select,textarea{background:#222;color:#eee}
-.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.box,.card{background:#222;border-radius:10px;padding:12px}.box{text-align:center}.card{margin:8px 0}
-.warn{background:#3a2a00;border:2px solid #ffd60a;border-radius:10px;padding:12px;font-size:14px}
-button.stop{background:#d70015;font-size:22px;font-weight:700;padding:22px}
-label{display:block;margin:10px 0}input[type=checkbox]{width:auto;margin-right:8px;transform:scale(1.4)}
-.stage{border:2px solid #0a84ff}.stage.soon{border-color:#ffd60a}.target{font-size:30px;font-weight:700}
-table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:6px 4px;border-bottom:1px solid #333;text-align:left}
-.val{font-size:42px;font-weight:700;font-variant-numeric:tabular-nums}
+:root{color-scheme:dark;--bg:#111214;--surface:#1d1f23;--surface-2:#25282e;--line:#30343b;--muted:#9ba1aa;--blue:#1684f8;--blue-soft:#142b45;--red:#c91f32}
+*{box-sizing:border-box}
+body{font-family:system-ui,-apple-system,sans-serif;margin:0 auto;max-width:520px;padding:16px 14px 28px;background:var(--bg);color:#f3f4f6}
+h1{font-size:21px;font-weight:650;letter-spacing:-.4px;margin:3px 0 14px}
+h2{font-size:16px;font-weight:650;margin:26px 0 10px}
+p{line-height:1.4}
+button,select,textarea,input{font:inherit}
+button,select,textarea{width:100%;padding:13px 14px;margin:4px 0;border:1px solid transparent;border-radius:11px;font-size:15px}
+button{background:var(--blue);color:#fff;font-weight:600;min-height:46px}
+button.sec{background:var(--surface-2);color:#e5e7eb}
+button:disabled{opacity:.38}
+button.stop{background:var(--red);font-size:19px;font-weight:750;min-height:58px;letter-spacing:.3px}
+input{width:100%;padding:13px;margin:5px 0;border:0;border-radius:10px;background:var(--surface-2);color:#eee}
+select,textarea{background:var(--surface-2);color:#eee}
+textarea{min-height:72px;resize:vertical}
+label{display:flex;align-items:center;gap:8px;margin:12px 2px;font-size:14px;color:#d7d9de}
+input[type=checkbox]{width:auto;margin:0;transform:scale(1.25);accent-color:var(--blue)}
+.connection{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:12px}
+.connection-top{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:7px}
+.connection-state{font-size:12px;color:var(--muted)}
+.connection-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.connection-actions button{margin:0}
+#status{font-size:12px;color:var(--muted);margin:8px 2px 1px}
+.offline{font-size:11px;color:#8f969f;margin:0 2px 10px}
+.setup{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0}
+.setup select{margin:0;min-width:0}
+.card,.box{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px}
+.stage{border:1px solid #236fbd;background:linear-gradient(180deg,#17283a 0%,#1d1f23 100%);margin:12px 0 9px}
+.stage.soon{border-color:#d99b26}
+.stage-head{display:flex;align-items:center;justify-content:space-between;gap:8px;color:#b5c0ce;font-size:11px;font-weight:650;letter-spacing:.45px;text-transform:uppercase}
+#stageBadge{color:#9bcaff;background:#173654;border-radius:20px;padding:4px 8px;white-space:nowrap}
+.val{font-size:39px;font-weight:750;line-height:1.1;font-variant-numeric:tabular-nums;letter-spacing:-1px;margin:8px 0 4px}
+.target{font-size:20px;font-weight:650;line-height:1.25;margin:5px 0}
+#gNext{font-size:12px;color:#aab2bd;margin:9px 0 0}
+.progress{display:flex;gap:4px;margin:14px 0 2px;height:5px}
+.progress>span{min-width:2px;flex:1 1 0;background:#41454d;border-radius:5px;overflow:hidden}
+.progress-fill{display:block;height:100%;width:0;background:var(--blue);border-radius:5px}
+.progress-labels{display:flex;justify-content:space-between;color:#858c96;font-size:10px;margin-top:5px}
+.metrics{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0}
+.box{text-align:left;padding:12px 13px;min-width:0}
+.metric-label{font-size:10px;color:var(--muted);letter-spacing:.55px;font-weight:650}
+.metric-value{font-size:29px;font-weight:720;line-height:1.25;font-variant-numeric:tabular-nums;margin-top:4px;white-space:nowrap}
+.metric-unit{font-size:13px;color:#aeb4bd;font-weight:500}
+.warn{background:#30270f;border:1px solid #8e6d1b;border-radius:10px;padding:11px;font-size:12px;line-height:1.4;color:#f0dfb1;margin:8px 0}
+#autoBox{padding:12px}
+#autoStart{margin-top:8px}
+#autoStop{margin-top:6px}
+#stopBar{position:fixed;left:0;right:0;bottom:0;padding:10px 14px calc(10px + env(safe-area-inset-bottom));background:rgba(17,18,20,.94);border-top:1px solid var(--line);z-index:10}
+#stopBar button{max-width:492px;margin:0 auto;display:block}
+body.autorun{padding-bottom:96px}
+details{margin:10px 0;color:#d4d7dc;font-size:13px}
+summary{padding:8px 2px;cursor:pointer;color:#c5cad2}
+table{width:100%;border-collapse:collapse;font-size:12px}td,th{padding:8px 4px;border-bottom:1px solid var(--line);text-align:left}
+#finish{margin:4px 0 8px}
+.history-card{margin:9px 0;padding:13px;background:var(--surface);border:1px solid var(--line);border-radius:13px}
+.history-head{font-size:13px;line-height:1.5;color:#e3e5e9;margin-bottom:9px}
+.history-card select,.history-card textarea,.history-card button{font-size:13px;padding:10px;margin:4px 0}
+.history-card button{min-height:40px}
+#syncStatus{font-size:12px;color:var(--muted)}
+hr{border:0;border-top:1px solid var(--line);margin:14px 0}
+@media(min-width:420px){body{padding-left:18px;padding-right:18px}.metric-value{font-size:31px}}
 </style>
 </head>
 <body>
 <h1>Mój trening</h1>
-<p id="offlineInfo"></p>
-<button id="connect">Połącz z bieżnią</button>
-<button id="disconnect" class="sec" disabled>Rozłącz</button>
-<p id="status" role="status">Niepołączono. Bez trybu automatycznego aplikacja tylko odczytuje dane.</p>
-<div class="grid">
-<select id="planLen" aria-label="Długość planu"><option value="">Bez planu</option><option value="25">25 minut</option><option value="30">30 minut</option><option value="35">35 minut</option></select>
-<select id="planType" aria-label="Profil"><option value="flat">Płasko</option><option value="hill">Wzniesienia</option></select>
+<p class="offline" id="offlineInfo"></p>
+
+<section class="connection" aria-label="Połączenie z bieżnią">
+  <div class="connection-top"><strong>Połączenie z bieżnią</strong><span class="connection-state" id="connectionLabel">Rozłączono</span></div>
+  <div class="connection-actions">
+    <button id="connect">Połącz</button>
+    <button id="disconnect" class="sec" disabled>Rozłącz</button>
+  </div>
+  <p id="status" role="status">Niepołączono. Bez trybu automatycznego aplikacja tylko odczytuje dane.</p>
+</section>
+
+<div class="setup">
+  <select id="planLen" aria-label="Długość planu"><option value="">Bez planu</option><option value="25">25 minut</option><option value="30">30 minut</option><option value="35">35 minut</option></select>
+  <select id="planType" aria-label="Profil"><option value="flat">Płasko</option><option value="hill">Wzniesienia</option></select>
 </div>
+
 <div id="guide" class="card stage" role="status" hidden>
-<div id="gTitle"></div><div class="val" id="gLeft"></div><div class="target" id="gTarget"></div><p id="gNext"></p>
+  <div class="stage-head"><span id="gTitle"></span><span id="stageBadge">ETAP</span></div>
+  <div class="val" id="gLeft">5:00</div>
+  <div class="metric-label">CZAS DO ZMIANY ETAPU</div>
+  <div class="target" id="gTarget"></div>
+  <p id="gNext"></p>
+  <div id="stageProgress" class="progress" aria-label="Postęp treningu"></div>
+  <div class="progress-labels"><span>START</span><span>KONIEC</span></div>
 </div>
 <details id="preview" hidden><summary>Przebieg planu</summary><table id="planTable"></table></details>
-<button id="soundTest" class="sec">Sprawdź sygnał</button>
-<label><input type="checkbox" id="autoMode">Tryb automatyczny: aplikacja steruje bieżnią według planu</label>
-<div id="autoBox" class="card" hidden>
-<div class="warn"><b>Start i zmiany prędkości robi aplikacja.</b> Stój na bokach pasa przy starcie, klucz bezpieczeństwa przypięty. Przy utracie połączenia bieżnia może pracować dalej z ostatnimi ustawieniami: zatrzymaj ją kluczem lub z konsoli. Zmiana prędkości lub nachylenia na konsoli wyłącza automat. Limity: 1–12 km/h, nachylenie do 8.</div>
-<button id="autoStart" disabled>Start planu (automat)</button>
-<button id="autoStop" class="stop" disabled>STOP bieżni</button>
-<p id="autoInfo" role="status"></p>
+
+<div class="metrics" aria-label="Parametry bieżni">
+  <div class="box"><div class="metric-label">CZAS</div><div class="metric-value" id="time">–</div></div>
+  <div class="box"><div class="metric-label">DYSTANS</div><div class="metric-value" id="distance">–</div></div>
+  <div class="box"><div class="metric-label">PRĘDKOŚĆ</div><div class="metric-value" id="speed">–</div></div>
+  <div class="box"><div class="metric-label">NACHYLENIE</div><div class="metric-value" id="incline">–</div></div>
 </div>
-<div class="grid">
-<div class="box">Czas<div class="val" id="time">–</div></div>
-<div class="box">Dystans (m)<div class="val" id="distance">–</div></div>
-<div class="box">Prędkość (km/h)<div class="val" id="speed">–</div></div>
-<div class="box">Nachylenie<div class="val" id="incline">–</div></div>
-</div>
+
 <button id="finish" class="sec" hidden>Zakończ zapis (nie zatrzymuje pasa)</button>
+<details>
+  <summary>Opcje dodatkowe</summary>
+  <button id="soundTest" class="sec">Sprawdź sygnał</button>
+</details>
+<label><input type="checkbox" id="autoMode">Tryb automatyczny – aplikacja steruje bieżnią</label>
+<div id="autoBox" class="card" hidden>
+    <div class="warn"><b>Uwaga:</b> start i zmiany prędkości wykonuje aplikacja. Stań na bokach pasa przy uruchamianiu i przypnij klucz bezpieczeństwa. Przy utracie połączenia bieżnia może pracować dalej z ostatnimi ustawieniami – zatrzymaj ją kluczem lub z konsoli. Zmiana ustawień na konsoli wyłącza automat. Limity: 1–12 km/h, nachylenie do 8.</div>
+    <button id="autoStart" disabled>Start planu (automat)</button>
+    <button id="autoStop" class="stop" disabled>STOP bieżni</button>
+    <p id="autoInfo" role="status"></p>
+</div>
+
 <h2>Historia</h2>
-<button id="csvSum" class="sec">Eksport: treningi (CSV)</button>
-<button id="csvSmp" class="sec">Eksport: próbki (CSV)</button>
+<button id="csvSum" class="sec">Eksport treningów (CSV)</button>
+<button id="csvSmp" class="sec">Eksport próbek (CSV)</button>
 <div id="history"></div>
-<h2>Google Sheets</h2>
+
+<h2>Synchronizacja</h2>
 <p id="syncStatus" role="status"></p>
 <button id="syncBtn" class="sec">Synchronizuj teraz</button>
-<details><summary>Ustawienia połączenia</summary>
-<input id="url" type="url" placeholder="Adres aplikacji internetowej (…/exec)" autocomplete="off">
-<input id="key" type="password" placeholder="Klucz" autocomplete="off">
-<button id="saveCfg">Zapisz i sprawdź połączenie</button>
+<details><summary>Ustawienia połączenia z Google Sheets</summary>
+  <input id="url" type="url" placeholder="Adres aplikacji internetowej (…/exec)" autocomplete="off">
+  <input id="key" type="password" placeholder="Klucz" autocomplete="off">
+  <button id="saveCfg">Zapisz i sprawdź połączenie</button>
 </details>
-<button id="logBtn" class="sec">Pobierz dziennik diagnostyczny</button>
+<details><summary>Narzędzia diagnostyczne</summary><button id="logBtn" class="sec">Pobierz dziennik diagnostyczny</button></details>
+<div id="stopBar" hidden><button id="stopFloat" class="stop">STOP bieżni</button></div>
 <script>
 function parseTreadmill(v){
   const o={};if(v.byteLength<2)return o;
@@ -180,6 +249,8 @@ function autoUi(){
   $('autoBox').hidden=!armed;
   $('autoStart').disabled=!(armed&&ready&&!AUTO.on&&!active&&chosen())&&!AUTO.countdown;
   $('autoStop').disabled=!ready;
+  const run=AUTO.on||!!AUTO.countdown;
+  $('stopBar').hidden=!run;document.body.classList.toggle('autorun',run);
 }
 function autoAbort(msg,stopBelt){
   clearInterval(AUTO.timer);clearInterval(AUTO.countdown);AUTO.countdown=null;
@@ -245,9 +316,9 @@ $('autoStart').onclick=()=>{
   if(AUTO.on||active||!cp||!chosen())return;
   if(!confirm('Czy stoisz na bokach pasa, masz przypięty klucz bezpieczeństwa i chcesz uruchomić plan "'+chosen().name+'"?'))return;
   unlockAudio();let n=5;$('autoStart').textContent='ANULUJ ('+n+')';$('autoInfo').textContent='Start za '+n+' s. Kliknij przycisk, aby anulować.';showPlan();
-  AUTO.countdown=setInterval(()=>{n--;if(n>0){$('autoStart').textContent='ANULUJ ('+n+')';return}clearInterval(AUTO.countdown);AUTO.countdown=null;beginAuto()},1000);
+  AUTO.countdown=setInterval(()=>{n--;if(n>0){$('autoStart').textContent='ANULUJ ('+n+')';return}clearInterval(AUTO.countdown);AUTO.countdown=null;beginAuto()},1000);autoUi();
 };
-$('autoStop').onclick=()=>autoAbort('STOP wysłany do bieżni.',true);
+$('autoStop').onclick=$('stopFloat').onclick=()=>autoAbort('STOP wysłany do bieżni.',true);
 $('autoMode').onchange=()=>{if(!$('autoMode').checked&&(AUTO.on||AUTO.countdown))autoAbort('Automat wyłączony. Jeśli pas pracuje, steruj z konsoli.',false);autoUi()};
 const chosen=()=>makePlan($('planLen').value,$('planType').value);
 function unlockAudio(){try{audio??=new AudioContext();audio.resume()}catch{}}
@@ -270,11 +341,21 @@ function showPlan(signal){
     for(const v of i?[x.name,x.sec/60+' min',kmh(x.speed)+' km/h',x.incline]:['Etap','Czas','Prędkość','Nach.'])tr.insertCell().textContent=v;
   }
   const t=active?active.duration:0,{i,left}=position(p,t),now=p.stages[i],next=p.stages[i+1];
+  $('stageBadge').textContent='ETAP '+Math.min(i+1,p.stages.length)+' / '+p.stages.length;
+  const prog=$('stageProgress');prog.textContent='';
+  p.stages.forEach((st,j)=>{
+    const seg=document.createElement('span');
+    seg.style.flex=`${st.sec} 1 0`;
+    const fill=document.createElement('span');fill.className='progress-fill';
+    const elapsed=j<i?st.sec:(j===i&&now?Math.max(0,st.sec-left):0);
+    fill.style.width=(elapsed/st.sec*100)+'%';
+    seg.append(fill);prog.append(seg);
+  });
   const soon=!!active&&!!now&&left<=10;
   $('guide').classList.toggle('soon',soon);
   if(!now){$('gTitle').textContent='Plan ukończony';$('gLeft').textContent='✓';$('gTarget').textContent='Zwolnij i zatrzymaj bieżnię z konsoli';$('gNext').textContent=''}
   else{
-    $('gTitle').textContent=(active?'':'Na start • ')+'Etap '+(i+1)+' z '+p.stages.length+': '+now.name;
+    $('gTitle').textContent=(active?'':'Na start · ')+now.name;
     $('gLeft').textContent=clock(left);
     $('gTarget').textContent='Ustaw: '+target(now);
     $('gNext').textContent=(soon?'ZA CHWILĘ ZMIANA. ':'')+(next?'Następnie: '+target(next):'To ostatni etap');
@@ -287,15 +368,15 @@ function showPlan(signal){
 }
 function handle(d,now){
   autoWatch(d,now);
-  $('speed').textContent=d.speed?.toFixed(1)??'–';
-  $('incline').textContent=d.incline??'–';
+  $('speed').innerHTML=d.speed!==undefined?d.speed.toFixed(1)+' <span class="metric-unit">km/h</span>':'–';
+  $('incline').innerHTML=d.incline!==undefined?d.incline:'–';
   if(ignoreUntilStop){if(d.speed===0)ignoreUntilStop=false;return}
   const r=step(active,d,now);
   if(r.done){store(r.done);}
   const had=active;active=r.active;
   if(active){if(!had||r.done){active.plan=chosen();status('Zapisuję trening')}save('active',active)}else if(r.done&&saveOk)save('active',null);
   $('time').textContent=active?clock(active.duration):'–';
-  $('distance').textContent=active?active.distance:'–';
+  $('distance').innerHTML=active?(active.distance/1000).toFixed(2).replace('.',',')+' <span class="metric-unit">km</span>':'–';
   $('finish').hidden=!active;
   showPlan(true);autoUi();
 }
@@ -348,9 +429,9 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)scheduleSy
 function render(){
   const box=$('history');box.textContent=history_.length?'':'Brak zapisanych treningów.';
   for(const w of history_){
-    const c=document.createElement('div');c.className='card';
+    const c=document.createElement('div');c.className='history-card';
     const t=document.createElement('div');
-    t.textContent=stamp(w.start)+' • '+clock(w.duration)+' • '+w.distance+' m • śr. '+avg(w).toFixed(1)+' km/h • maks. nachylenie '+w.maxIncline+planLabel(w);
+    t.textContent=stamp(w.start)+' • '+clock(w.duration)+' • '+(w.distance/1000).toFixed(2).replace('.',',')+' km • śr. '+avg(w).toFixed(1)+' km/h • maks. nachylenie '+w.maxIncline+planLabel(w);t.className='history-head';
     const s=document.createElement('select');s.setAttribute('aria-label','Wysiłek');
     s.add(new Option('Wysiłek: nie oceniono',''));
     for(let i=1;i<=10;i++)s.add(new Option('Wysiłek: '+i+'/10'+(i===1?' (bardzo lekko)':i===10?' (maksymalny)':''),i));
@@ -374,11 +455,13 @@ function onData(e){
   const v=e.target.value;
   logs.push(new Date().toISOString()+' '+Array.from(new Uint8Array(v.buffer,v.byteOffset,v.byteLength),b=>b.toString(16).padStart(2,'0')).join(' '));
   if(logs.length>3600)logs.shift();
+  $('connectionLabel').textContent='Połączono';
   if(!lastData&&!active)status('Połączono. Zapis ruszy razem z pasem.');
   else if(!lastData)status('Odbieram dane');
   lastData=Date.now();handle(parseTreadmill(v),lastData);
 }
 function offline(){
+  $('connectionLabel').textContent='Rozłączono';
   if(AUTO.on||AUTO.countdown){navigator.vibrate?.([500,200,500,200,500]);autoAbort('UWAGA: utracono połączenie. Bieżnia może pracować dalej z ostatnimi ustawieniami. Zatrzymaj ją kluczem lub z konsoli.',false)}
   cp=null;
   ch?.removeEventListener('characteristicvaluechanged',onData);ch=null;lastData=0;lock?.release().catch(()=>{});
@@ -393,7 +476,7 @@ $('connect').onclick=async()=>{
   try{
     device=await navigator.bluetooth.requestDevice({filters:[{services:[0x1826]},{namePrefix:'FS-'}],optionalServices:[0x1826]});
     device.removeEventListener('gattserverdisconnected',offline);device.addEventListener('gattserverdisconnected',offline);
-    $('disconnect').disabled=false;status('Łączę…');
+    $('disconnect').disabled=false;$('connectionLabel').textContent='Łączenie…';status('Łączę…');
     const g=await device.gatt.connect();
     const svc=await g.getPrimaryService(0x1826);
     ch=await svc.getCharacteristic(0x2ACD);
@@ -404,11 +487,11 @@ $('connect').onclick=async()=>{
       const c=await svc.getCharacteristic(0x2AD9);c.addEventListener('characteristicvaluechanged',onCp);await c.startNotifications();cp=c;
     }catch(e){cp=null;dlog('Brak sterowania: '+e.message)}
     autoUi();
-    if(!lastData)status('Połączono, czekam na dane.');
+    $('connectionLabel').textContent='Połączono';if(!lastData)status('Połączono, czekam na dane.');
   }catch(e){if(device?.gatt.connected)device.gatt.disconnect();$('connect').disabled=false;$('disconnect').disabled=true;status('Błąd: '+e.message)}
 };
 $('disconnect').onclick=()=>{if(AUTO.on&&!confirm('Rozłączenie nie zatrzyma pasa. Kontynuować?'))return;device?.gatt.disconnect()};
-setInterval(()=>{if(lastData&&Date.now()-lastData>5000){lastData=0;$('speed').textContent=$('incline').textContent='–';status('Brak danych od 5 s')}},1000);
+setInterval(()=>{if(lastData&&Date.now()-lastData>5000){lastData=0;$('speed').textContent=$('incline').textContent='–';$('connectionLabel').textContent='Brak danych';status('Brak danych od 5 s')}},1000);
 if('serviceWorker' in navigator){
   navigator.serviceWorker.register('sw.js').then(()=>navigator.serviceWorker.ready)
     .then(()=>$('offlineInfo').textContent='✓ Gotowe do pracy offline')
@@ -421,7 +504,7 @@ $('soundTest').onclick=()=>{unlockAudio();beep(2)};
 render();
 if(cfg){$('url').value=cfg.url;$('key').value=cfg.key}
 syncInfo();scheduleSync(500);
-if(active){$('finish').hidden=false;$('time').textContent=clock(active.duration);$('distance').textContent=active.distance;status('Jest niedokończony trening. Połącz ponownie lub zakończ zapis.')}
+if(active){$('finish').hidden=false;$('time').textContent=clock(active.duration);$('distance').innerHTML=(active.distance/1000).toFixed(2).replace('.',',')+' <span class="metric-unit">km</span>';status('Jest niedokończony trening. Połącz ponownie lub zakończ zapis.')}
 showPlan();
 </script>
 </body>
